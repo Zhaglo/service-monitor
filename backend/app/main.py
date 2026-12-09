@@ -1,4 +1,6 @@
-from fastapi import FastAPI, Depends, Query, HTTPException
+from datetime import datetime, UTC
+
+from fastapi import FastAPI, Depends, Query, HTTPException, Response
 
 from sqlalchemy import text, select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -50,7 +52,7 @@ async def list_monitors(
         q: str | None = Query(default=None, max_length=255),
         is_enabled: bool | None = Query(default=None),
 ):
-    query = select(Monitor)
+    query = select(Monitor).where(Monitor.deleted_at.is_(None))
 
     search = q.strip() if q is not None else ''
 
@@ -79,7 +81,7 @@ async def get_monitor(
 ):
     monitor = await session.get(Monitor, monitor_id)
 
-    if monitor is None:
+    if monitor is None or monitor.deleted_at is not None:
         raise HTTPException(status_code=404, detail='Monitor not found')
 
     return monitor
@@ -93,7 +95,7 @@ async def update_monitor(
 ):
     monitor = await session.get(Monitor, monitor_id)
 
-    if monitor is None:
+    if monitor is None or monitor.deleted_at is not None:
         raise HTTPException(status_code=404, detail='Monitor not found')
 
     data = payload.model_dump()
@@ -107,3 +109,21 @@ async def update_monitor(
     await session.refresh(monitor)
 
     return monitor
+
+
+@app.delete('/monitors/{monitor_id}', status_code=204)
+async def delete_monitor(
+        monitor_id: int,
+        session: AsyncSession = Depends(get_db),
+):
+    monitor = await session.get(Monitor, monitor_id)
+
+    if monitor is None or monitor.deleted_at is not None:
+        raise HTTPException(status_code=404, detail='Monitor not found')
+
+    monitor.deleted_at = datetime.now(UTC)
+    monitor.is_enabled = False
+
+    await session.commit()
+
+    return Response(status_code=204)
