@@ -14,44 +14,45 @@ def test_monitor_name_is_trimmed():
     assert monitor.name == 'Example'
 
 
-def test_monitor_rejects_blank_name():
-    with pytest.raises(ValidationError):
-        MonitorCreate(
-            name='       ',
-            url='https://example.com',
-        )
+@pytest.mark.parametrize(
+    "overrides, expected_field",
+    [
+        pytest.param(
+            {"name": "   "},
+            "name",
+            id="blank-name",
+        ),
+        pytest.param(
+            {"url": "wrong-url"},
+            "url",
+            id="invalid-url",
+        ),
+        pytest.param(
+            {'interval_seconds': 0},
+            'interval_seconds',
+            id='zero-interval',
+        ),
+        pytest.param(
+            {'timeout_seconds': -1},
+            'timeout_seconds',
+            id='negative-timeout'
+        ),
+        pytest.param(
+            {'expected_status_code': 600},
+            'expected_status_code',
+            id='status_code_above_599',
+        ),
+    ],
+)
+def test_monitor_rejects_invalid_data(overrides, expected_field):
+    data = {
+        "name": "Example",
+        "url": "https://example.com",
+    }
+    data.update(overrides)
 
+    with pytest.raises(ValidationError) as exc_info:
+        MonitorCreate(**data)
 
-def test_monitor_rejects_invalid_url():
-    with pytest.raises(ValidationError):
-        MonitorCreate(
-            name='name',
-            url='wrong-url',
-        )
-
-
-def test_monitor_rejects_zero_interval():
-    with pytest.raises(ValidationError):
-        MonitorCreate(
-            name='name',
-            url='https://example.com',
-            interval_seconds=0,
-        )
-
-
-def test_monitor_rejects_negative_timeout():
-    with pytest.raises(ValidationError):
-        MonitorCreate(
-            name='name',
-            url='https://example.com',
-            timeout_seconds=-1,
-        )
-
-
-def test_monitor_rejects_status_code_above_599():
-    with pytest.raises(ValidationError):
-        MonitorCreate(
-            name='name',
-            url='https://example.com',
-            expected_status_code=600,
-        )
+    errors = exc_info.value.errors()
+    assert any(error["loc"] == (expected_field,) for error in errors)
