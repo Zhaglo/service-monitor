@@ -1,6 +1,6 @@
 from fastapi import FastAPI, Depends, Query, HTTPException
 
-from sqlalchemy import text, select
+from sqlalchemy import text, select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Monitor
@@ -47,8 +47,26 @@ async def list_monitors(
         session: AsyncSession = Depends(get_db),
         limit: int = Query(default=20, ge=1, le=100),
         offset: int = Query(default=0, ge=0),
+        q: str | None = Query(default=None, max_length=255),
+        is_enabled: bool | None = Query(default=None),
 ):
-    query = select(Monitor).order_by(Monitor.id).offset(offset).limit(limit)
+    query = select(Monitor)
+
+    search = q.strip() if q is not None else ''
+
+    if search:
+        query = query.where(
+            or_(
+                Monitor.name.icontains(search, autoescape=True),
+                Monitor.url.icontains(search, autoescape=True),
+            )
+        )
+
+    if is_enabled is not None:
+        query = query.where(Monitor.is_enabled == is_enabled)
+
+    query = query.order_by(Monitor.id).offset(offset).limit(limit)
+
     result = await session.execute(query)
 
     return result.scalars().all()
