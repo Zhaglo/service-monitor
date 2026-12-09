@@ -1,6 +1,6 @@
-from fastapi import FastAPI, Depends
+from fastapi import FastAPI, Depends, Query, HTTPException
 
-from sqlalchemy import text
+from sqlalchemy import text, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Monitor
@@ -38,5 +38,30 @@ async def create_monitor(
     await session.commit()
 
     await session.refresh(monitor)
+
+    return monitor
+
+
+@app.get('/monitors', response_model=list[MonitorRead])
+async def list_monitors(
+        session: AsyncSession = Depends(get_db),
+        limit: int = Query(default=20, ge=1, le=100),
+        offset: int = Query(default=0, ge=0),
+):
+    query = select(Monitor).order_by(Monitor.id).offset(offset).limit(limit)
+    result = await session.execute(query)
+
+    return result.scalars().all()
+
+
+@app.get('/monitors/{monitor_id}', response_model=MonitorRead)
+async def get_monitor(
+        monitor_id: int,
+        session: AsyncSession = Depends(get_db),
+):
+    monitor = await session.get(Monitor, monitor_id)
+
+    if monitor is None:
+        raise HTTPException(status_code=404, detail='Monitor not found')
 
     return monitor
