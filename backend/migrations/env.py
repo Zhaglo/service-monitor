@@ -1,31 +1,18 @@
-import os
-from pathlib import Path
-
 from logging.config import fileConfig
 
 from sqlalchemy import engine_from_config
-from sqlalchemy import pool, URL
+from sqlalchemy import pool
 
 from alembic import context
 
-from dotenv import load_dotenv
-
 from app.db.models import Base
+from app.config import get_database_url
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config
 
-load_dotenv(Path(__file__).resolve().parents[2] / '.env')
-
-database_url = URL.create(
-    drivername='postgresql+psycopg',
-    username='monitor',
-    password=os.environ['POSTGRES_PASSWORD'],
-    host='127.0.0.1',
-    port=5433,
-    database='monitor',
-)
+database_url = get_database_url()
 
 config.set_main_option(
     'sqlalchemy.url',
