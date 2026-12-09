@@ -83,3 +83,27 @@ async def get_monitor(
         raise HTTPException(status_code=404, detail='Monitor not found')
 
     return monitor
+
+
+@app.put('/monitors/{monitor_id}', response_model=MonitorRead)
+async def update_monitor(
+        monitor_id: int,
+        payload: MonitorCreate,
+        session: AsyncSession = Depends(get_db),
+):
+    monitor = await session.get(Monitor, monitor_id)
+
+    if monitor is None:
+        raise HTTPException(status_code=404, detail='Monitor not found')
+
+    data = payload.model_dump()
+    data['url'] = str(payload.url)
+
+    for field, value in data.items():
+        setattr(monitor, field, value)
+
+    await session.commit()
+
+    await session.refresh(monitor)
+
+    return monitor
