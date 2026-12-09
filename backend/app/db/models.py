@@ -32,6 +32,7 @@ class Monitor(Base):
     timeout_seconds: Mapped[int] = mapped_column(server_default="5")
     expected_status_code: Mapped[int] = mapped_column(server_default="200")
     is_enabled: Mapped[bool] = mapped_column(server_default=true())
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class CheckResult(Base):
