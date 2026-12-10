@@ -79,3 +79,51 @@ async def test_get_monitor_returns_404_for_missing_monitor(client, db_session):
 
     assert response.status_code == 404
     assert response.json() == {'detail': 'Monitor not found'}
+
+
+@pytest.mark.asyncio
+async def test_list_monitors_supports_pagination(client, db_session):
+    monitors = [
+        Monitor(name='Example_1', url='https://example-1.com'),
+        Monitor(name='Example_2', url='https://example-2.com'),
+        Monitor(name='Example_3', url='https://example-3.com'),
+    ]
+
+    db_session.add_all(monitors)
+    await db_session.flush()
+
+    response = await client.get(
+        '/monitors',
+        params={'limit': 1, 'offset': 1}
+    )
+
+    assert response.status_code == 200
+
+    assert [item['id'] for item in response.json()] == [monitors[1].id]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("is_enabled", [True, False])
+async def test_list_monitors_filters_by_enabled_state(
+    client,
+    db_session,
+    is_enabled,
+):
+    monitors = [
+        Monitor(name='Example_true', url='https://example-true.com', is_enabled=True),
+        Monitor(name='Example_false', url='https://example-false.com', is_enabled=False),
+    ]
+
+    db_session.add_all(monitors)
+    await db_session.flush()
+
+    response = await client.get(
+        '/monitors',
+        params={'is_enabled': is_enabled},
+    )
+
+    assert response.status_code == 200
+
+    expected_id = monitors[0].id if is_enabled else monitors[1].id
+
+    assert [item["id"] for item in response.json()] == [expected_id]
