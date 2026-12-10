@@ -164,3 +164,96 @@ async def test_list_monitors_search(
     expected_ids = [monitors[index].id for index in expected_indexes]
 
     assert [item['id'] for item in response.json()] == expected_ids
+
+
+@pytest.mark.asyncio
+async def test_update_monitor_replaces_settings(client, db_session):
+    monitor = Monitor(
+        name='Before',
+        url='https://before.example.com',
+        interval_seconds=30,
+        timeout_seconds=7,
+        expected_status_code=204,
+        is_enabled=True,
+    )
+    db_session.add(monitor)
+    await db_session.flush()
+
+    original_id = monitor.id
+
+    response = await client.put(
+        f'/monitors/{original_id}',
+        json={
+            'name': 'After',
+            'url': 'https://after.example.com',
+            'interval_seconds': 120,
+            'is_enabled': False,
+        }
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data['id'] == original_id
+    assert data['name'] == 'After'
+    assert data['url'] == 'https://after.example.com/'
+    assert data['interval_seconds'] == 120
+    assert data['timeout_seconds'] == 5
+    assert data['expected_status_code'] == 200
+    assert data['is_enabled'] is False
+
+    await db_session.refresh(monitor)
+
+    assert monitor.id == original_id
+    assert monitor.name == 'After'
+    assert monitor.url == 'https://after.example.com/'
+    assert monitor.interval_seconds == 120
+    assert monitor.timeout_seconds == 5
+    assert monitor.expected_status_code == 200
+    assert monitor.is_enabled is False
+
+
+@pytest.mark.asyncio
+async def test_update_monitor_returns_404_for_missing_monitor(client, db_session):
+    max_id = await db_session.scalar(func.max(Monitor.id))
+    missing_id = (max_id or 0) + 1
+
+    response = await client.put(
+        f'/monitors/{missing_id}',
+        json={
+            'name': 'New',
+            'url': 'https://new.example.com',
+        }
+    )
+
+    assert response.status_code == 404
+    assert response.json() == {'detail': 'Monitor not found'}
+
+
+@pytest.mark.asyncio
+async def test_update_monitor_rejects_invalid_data_without_changes(client, db_session):
+    monitor = Monitor(
+        name='Old',
+        url='https://old.example.com',
+    )
+    db_session.add(monitor)
+    await db_session.flush()
+
+    response = await client.put(
+        f'/monitors/{monitor.id}',
+        json={
+            'name': 'New',
+            'url': 'https://new.example.com',
+            'interval_seconds': 0,
+        }
+    )
+
+    assert response.status_code == 422
+    assert response.json()['detail'][0]['loc'] == ['body', 'interval_seconds']
+
+    await db_session.refresh(monitor)
+
+    assert monitor.name == 'Old'
+    assert monitor.url == 'https://old.example.com'
+    assert monitor.interval_seconds == 60
