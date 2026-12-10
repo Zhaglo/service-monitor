@@ -11,11 +11,11 @@ def get_database_url() -> URL:
 
     database_url = URL.create(
         drivername='postgresql+psycopg',
-        username='monitor',
+        username=os.getenv('POSTGRES_USER', 'monitor'),
         password=os.environ['POSTGRES_PASSWORD'],
-        host='127.0.0.1',
-        port=5433,
-        database='monitor',
+        host=os.getenv('POSTGRES_HOST', '127.0.0.1'),
+        port=int(os.getenv('POSTGRES_PORT', 5433)),
+        database=os.getenv('POSTGRES_DB', 'monitor'),
     )
 
     return database_url
