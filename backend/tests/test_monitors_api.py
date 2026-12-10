@@ -1,8 +1,10 @@
+from datetime import datetime, UTC
+
 import pytest
 
 from sqlalchemy import func, select
 
-from app.db.models import Monitor
+from app.db.models import Monitor, CheckResult
 
 
 @pytest.mark.asyncio
@@ -257,3 +259,149 @@ async def test_update_monitor_rejects_invalid_data_without_changes(client, db_se
     assert monitor.name == 'Old'
     assert monitor.url == 'https://old.example.com'
     assert monitor.interval_seconds == 60
+
+
+@pytest.mark.asyncio
+async def test_delete_monitor_preserves_record_and_history(client, db_session):
+    monitor = Monitor(
+        name='Name',
+        url='https://name.example.com',
+    )
+    db_session.add(monitor)
+    await db_session.flush()
+
+    check_result = CheckResult(
+        monitor_id=monitor.id,
+        finished_at=datetime.now(UTC),
+        is_success=True,
+        http_status=200,
+        elapsed_ms=15.0,
+        checked_url=monitor.url,
+        expected_status_code=200,
+    )
+    db_session.add(check_result)
+    await db_session.flush()
+
+    original_id = monitor.id
+    original_check_id = check_result.id
+
+    response = await client.delete(f'/monitors/{original_id}')
+
+    assert response.status_code == 204
+    assert response.content == b''
+
+    await db_session.refresh(monitor)
+    await db_session.refresh(check_result)
+
+    assert monitor.id == original_id
+    assert monitor.deleted_at is not None
+    assert monitor.is_enabled is False
+
+    assert check_result.id == original_check_id
+    assert check_result.monitor_id == original_id
+
+
+@pytest.mark.asyncio
+async def test_delete_monitor_returns_404_for_missing_monitor(client, db_session):
+    max_id = await db_session.scalar(func.max(Monitor.id))
+    missing_id = (max_id or 0) + 1
+
+    response = await client.delete(f'/monitors/{missing_id}')
+
+    assert response.status_code == 404
+    assert response.json() == {'detail': 'Monitor not found'}
+
+
+@pytest.mark.asyncio
+async def test_delete_monitor_returns_404_when_already_deleted(client, db_session):
+    monitor = Monitor(
+        name='Name',
+        url='https://name.example.com',
+    )
+    db_session.add(monitor)
+    await db_session.flush()
+
+    response = await client.delete(f'/monitors/{monitor.id}')
+
+    assert response.status_code == 204
+    assert response.content == b''
+
+    await db_session.refresh(monitor)
+
+    original_deleted_at = monitor.deleted_at
+
+    response = await client.delete(f'/monitors/{monitor.id}')
+
+    assert response.status_code == 404
+    assert response.json() == {'detail': 'Monitor not found'}
+
+    await db_session.refresh(monitor)
+
+    assert monitor.deleted_at == original_deleted_at
+    assert monitor.is_enabled is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('method', ['GET', 'PUT'])
+async def test_deleted_monitor_is_unavailable(client, db_session, method):
+    monitor = Monitor(
+        name='Deleted',
+        url='https://deleted.example.com',
+        deleted_at=datetime.now(UTC),
+        is_enabled=False,
+    )
+    db_session.add(monitor)
+    await db_session.flush()
+
+    if method == 'GET':
+        response = await client.get(f'/monitors/{monitor.id}')
+
+        assert response.status_code == 404
+        assert response.json() == {'detail': 'Monitor not found'}
+    elif method == 'PUT':
+        response = await client.put(
+            f'/monitors/{monitor.id}',
+            json={
+                'name': 'Restored',
+                'url': 'https://restored.example.com',
+            }
+        )
+
+        assert response.status_code == 404
+        assert response.json() == {'detail': 'Monitor not found'}
+
+    await db_session.refresh(monitor)
+
+    assert monitor.name == 'Deleted'
+    assert monitor.deleted_at is not None
+    assert monitor.is_enabled is False
+
+
+@pytest.mark.asyncio
+async def test_list_monitors_excludes_deleted(client, db_session):
+    monitors = [
+        Monitor(
+            name='Active',
+            url='https://active.example.com',
+            is_enabled=True,
+        ),
+        Monitor(
+            name='Paused',
+            url='https://paused.example.com',
+            is_enabled=False,
+        ),
+        Monitor(
+            name='Deleted',
+            url='https://deleted.example.com',
+            is_enabled=False,
+            deleted_at=datetime.now(UTC),
+        ),
+    ]
+    db_session.add_all(monitors)
+    await db_session.flush()
+
+    response = await client.get('/monitors')
+
+    assert response.status_code == 200
+
+    assert [item['id'] for item in response.json()] == [monitors[0].id, monitors[1].id]
