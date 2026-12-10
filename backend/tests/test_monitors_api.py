@@ -127,3 +127,40 @@ async def test_list_monitors_filters_by_enabled_state(
     expected_id = monitors[0].id if is_enabled else monitors[1].id
 
     assert [item["id"] for item in response.json()] == [expected_id]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    'q, expected_indexes',
+    [
+        ('api_main', [0]),
+        ('alpha.example.com', [0]),
+        ('BILLING', [1]),
+        ('%', [1]),
+        ('_', [0]),
+        ('no-such-service', []),
+        ('', [0, 1, 2]),
+        (' ', [0, 1, 2]),
+    ]
+)
+async def test_list_monitors_search(
+        client,
+        db_session,
+        q,
+        expected_indexes
+):
+    monitors = [
+        Monitor(name="API_Main", url="https://alpha.example.com/health"),
+        Monitor(name="Billing 100%", url="https://billing.example.com/ready"),
+        Monitor(name="APIXMain", url="https://gamma.example.com/status"),
+    ]
+    db_session.add_all(monitors)
+    await db_session.flush()
+
+    response = await client.get('/monitors', params={'q': q})
+
+    assert response.status_code == 200
+
+    expected_ids = [monitors[index].id for index in expected_indexes]
+
+    assert [item['id'] for item in response.json()] == expected_ids
